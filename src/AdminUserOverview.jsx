@@ -1,231 +1,161 @@
-import React, { useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { supabase } from './supabaseClient'
+import SummaryCard from './SummaryCard'
+import RecordList from './RecordList'
+import { loadRecords, loadUsers } from './lib/api'
+import { summarize, kc, DEBT_ALERT } from './lib/calc'
 
+// Přehled všech brigádníků v jedné tabulce + detail vybraného.
 export default function AdminUserOverview() {
   const [users, setUsers] = useState([])
+  const [records, setRecords] = useState(null)
   const [selected, setSelected] = useState('')
-  const [records, setRecords] = useState([])
-  const [summary, setSummary] = useState(null)
-  const [payoutAmount, setPayoutAmount] = useState('')
-  const [payoutNote, setPayoutNote] = useState('')
-  const [payoutMessage, setPayoutMessage] = useState('')
+  const [error, setError] = useState('')
 
-  useEffect(() => {
-    const loadUsers = async () => {
-      const { data, error } = await supabase
-        .from('users')
-        .select('name')
-        .order('name')
-
-      if (!error) {
-        setUsers(data.map(u => u.name))
-      }
+  const reload = useCallback(async () => {
+    try {
+      const [u, r] = await Promise.all([loadUsers(), loadRecords()])
+      setUsers(u)
+      setRecords(r)
+      setError('')
+    } catch (e) {
+      console.error(e)
+      setError('Data se nepodařilo načíst.')
     }
-
-    loadUsers()
   }, [])
 
-  useEffect(() => {
-    if (!selected) return
+  useEffect(() => { reload() }, [reload])
 
-    const loadRecords = async () => {
-      const { data, error } = await supabase
-        .from('earnings')
-        .select('*')
-        .eq('user_name', selected)
-        .eq('deleted', false)
-        .order('created_at', { ascending: false })
-
-      if (!error) {
-        setRecords(data)
-
-        let hotovost = 0
-        let hodnota = 0
-        let vyplaceno = 0
-        const activityValues = {
-          hra: 600,
-          lastminute: 700,
-          noshow: 200,
-          uklid: (h) => h * 50,
-          bonus: 1000,
-          jine: 0
-        }
-
-        for (const e of data) {
-          if (e.payment === 'hotove') hotovost += Number(e.amount || 0)
-          if (e.type === 'vyplata') vyplaceno += Number(e.amount || 0)
-
-          if (e.type === 'uklid') {
-            hodnota += activityValues.uklid(e.hours || 0)
-          } else if (e.type === 'jine') {
-            hodnota += Number(e.amount || 0)
-          } else {
-            hodnota += activityValues[e.type] || 0
-          }
-        }
-
-        setSummary({
-          hotovost,
-          hodnota,
-          vyplaceno
-        })
-      }
-    }
-
-    loadRecords()
-  }, [selected])
-
-  const handlePayoutSubmit = async (e) => {
-    e.preventDefault()
-    setPayoutMessage('')
-
-    const amount = Number(payoutAmount)
-    if (isNaN(amount) || amount === 0) {
-      setPayoutMessage('Zadej částku (kladnou nebo zápornou).')
-      return
-    }
-
-    const { error } = await supabase
-      .from('earnings')
-      .insert([{
-        user_name: selected,
-        type: 'vyplata',
-        amount,
-        note: payoutNote,
-        deleted: false
-      }])
-
-    if (error) {
-      setPayoutMessage('Chyba při ukládání výplaty.')
-      return
-    }
-
-    setPayoutMessage('Výplata byla uložena.')
-    setPayoutAmount('')
-    setPayoutNote('')
-
-    const { data, error: reloadError } = await supabase
-      .from('earnings')
-      .select('*')
-      .eq('user_name', selected)
-      .eq('deleted', false)
-      .order('created_at', { ascending: false })
-
-    if (!reloadError) {
-      setRecords(data)
-      let hotovost = 0
-      let hodnota = 0
-      let vyplaceno = 0
-
-      const activityValues = {
-        hra: 600,
-        lastminute: 700,
-        noshow: 200,
-        uklid: (h) => h * 50,
-        bonus: 1000,
-        jine: 0
-      }
-
-      for (const e of data) {
-        if (e.payment === 'hotove') hotovost += Number(e.amount || 0)
-        if (e.type === 'vyplata') vyplaceno += Number(e.amount || 0)
-
-        if (e.type === 'uklid') {
-          hodnota += activityValues.uklid(e.hours || 0)
-        } else if (e.type === 'jine') {
-          hodnota += Number(e.amount || 0)
-        } else {
-          hodnota += activityValues[e.type] || 0
-        }
-      }
-
-      setSummary({
-        hotovost,
-        hodnota,
-        vyplaceno
+  const rows = useMemo(() => {
+    if (!records) return []
+    return users
+      .map((u) => {
+        const own = records.filter((r) => r.user_name === u.name)
+        return { ...u, records: own, summary: summarize(own), last: own[0]?.created_at }
       })
-    }
-  }
+      // neaktivní ukázat jen dokud nejsou vyrovnaní
+      .filter((u) => u.active || Math.round(u.summary.zbyva) !== 0)
+      .sort((a, b) => b.summary.zbyva - a.summary.zbyva)
+  }, [users, records])
+
+  const current = rows.find((r) => r.name === selected)
+  const totalOwed = rows.reduce((s, r) => s + Math.max(0, r.summary.zbyva), 0)
+  const totalDue = rows.reduce((s, r) => s + Math.max(0, -r.summary.zbyva), 0)
+
+  if (error) return <p className="msg msg--error">{error}</p>
+  if (!records) return <p className="muted">Načítám…</p>
 
   return (
-    <div className="flex flex-col items-center justify-center w-full px-2">
-      <div className="colorful-form mb-8">
-        <h3>Výpis brigádníků</h3>
-        <form>
-          <label>Vyber brigádníka:</label>
-          <select
-            value={selected}
-            onChange={(e) => setSelected(e.target.value)}
-          >
-            <option value="">Vyber brigádníka</option>
-            {users.map(user => (
-              <option key={user} value={user}>{user}</option>
-            ))}
-          </select>
-        </form>
-        {selected && summary && (
-          <div style={{ marginTop: '1.5rem' }}>
-            <label>Souhrn:</label>
-            <div style={{ marginBottom: '1rem' }}>
-              <div style={{ color: '#ffd700' }}>💵 Obdržená hotovost: <b>{summary.hotovost} Kč</b></div>
-              <div style={{ color: '#ffd700' }}>💼 Hodnota práce: <b>{summary.hodnota} Kč</b></div>
-              <div style={{ color: '#ffd700' }}>✅ Již vyplaceno: <b>{summary.vyplaceno} Kč</b></div>
-              <div style={{ color: '#00e676', fontWeight: 'bold' }}>Zbývá vyplatit: {summary.hodnota - summary.hotovost - summary.vyplaceno} Kč</div>
-              {summary.hodnota - summary.hotovost - summary.vyplaceno > 4000 && (
-                <div style={{ color: '#ff1744', fontWeight: 'bold' }}>🔔 POZOR: Dlužíte brigádníkovi více než 4000 Kč!</div>
-              )}
-            </div>
-            <form onSubmit={handlePayoutSubmit}>
-              <label>Zadat výplatu:</label>
-              <input
-                type="number"
-                placeholder="Částka k výplatě (kladná i záporná)"
-                value={payoutAmount}
-                onChange={(e) => setPayoutAmount(e.target.value)}
-                className="mb-2"
-              />
-              <p className="text-sm text-gray-400 mb-2">
-                Můžeš zadat i zápornou částku, pokud brigádník odevzdává hotovost zpět firmě.
-              </p>
-              <input
-                type="text"
-                placeholder="Poznámka (nepovinné)"
-                value={payoutNote}
-                onChange={(e) => setPayoutNote(e.target.value)}
-                className="mb-2"
-              />
-              <button type="submit" className="btn">Zadat výplatu</button>
-              {payoutMessage && <p className="text-sm mt-1">{payoutMessage}</p>}
-            </form>
-          </div>
-        )}
+    <div className="stack">
+      <div className="kpis">
+        <div className="kpi"><span>Firma dluží celkem</span><strong>{kc(totalOwed)}</strong></div>
+        <div className="kpi"><span>Brigádníci mají odevzdat</span><strong>{kc(totalDue)}</strong></div>
+        <div className="kpi"><span>Aktivní brigádníci</span><strong>{users.filter((u) => u.active).length}</strong></div>
       </div>
-      {selected && (
-        <div className="w-full max-w-2xl bg-gray-800 rounded-lg shadow-lg p-6 mb-8">
-          <h4 className="text-xl font-semibold mb-4 text-white">Historie všech záznamů</h4>
-          <ul>
-            {records.map((r) => (
-              <li
-                key={r.id}
-                className={`colorful-record ${
-                  r.type === 'vyplata' ? 'payout' :
-                  r.type === 'bonus' ? 'bonus' :
-                  r.type === 'uklid' ? 'uklid' :
-                  r.type === 'noshow' ? 'noshow' :
-                  r.type === 'lastminute' ? 'lastminute' :
-                  r.type === 'hra' ? 'hra' : ''
-                }`}
-              >
-                <span className="record-date">{new Date(r.created_at).toLocaleString()}</span>
-                <span className="record-type">{r.type}</span>
-                <span className="record-note">{r.note || 'bez poznámky'}</span>
-                <span className="record-amount">{r.amount ?? 'žádná částka'} Kč</span>
-                <span className="record-payment">({r.payment || 'bez platby'})</span>
-              </li>
-            ))}
-          </ul>
+
+      <div className="card">
+        <h2 className="card__title">Stav účtů</h2>
+        <div className="table-wrap">
+          <table className="table">
+            <thead>
+              <tr>
+                <th>Brigádník</th>
+                <th className="num">Zbývá vyplatit</th>
+                <th className="num hide-sm">Hodnota práce</th>
+                <th className="num hide-sm">Hotovost u sebe</th>
+                <th className="num hide-sm">Vyplaceno</th>
+                <th className="hide-sm">Poslední záznam</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr
+                  key={r.name}
+                  className={`clickable${selected === r.name ? ' selected' : ''}`}
+                  onClick={() => setSelected(selected === r.name ? '' : r.name)}
+                >
+                  <td>
+                    {r.name}
+                    {!r.active && <span className="badge">neaktivní</span>}
+                  </td>
+                  <td className={`num strong ${r.summary.zbyva > DEBT_ALERT ? 'alert' : r.summary.zbyva < 0 ? 'due' : ''}`}>
+                    {kc(r.summary.zbyva)}
+                  </td>
+                  <td className="num hide-sm">{kc(r.summary.hodnota)}</td>
+                  <td className="num hide-sm">{kc(r.summary.hotovost)}</td>
+                  <td className="num hide-sm">{kc(r.summary.vyplaceno)}</td>
+                  <td className="hide-sm muted">
+                    {r.last ? new Date(r.last).toLocaleDateString('cs-CZ') : '–'}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p className="hint">Klikni na brigádníka pro detail a zadání výplaty. Záporná částka = má odevzdat hotovost.</p>
+      </div>
+
+      {current && (
+        <div className="layout">
+          <div className="layout__side">
+            <h2 className="section-title">{current.name}</h2>
+            <SummaryCard summary={current.summary} perspective="admin" />
+            <PayoutForm
+              name={current.name}
+              suggested={current.summary.zbyva}
+              onSaved={reload}
+            />
+          </div>
+          <div className="layout__main card">
+            <h2 className="card__title">Historie – {current.name}</h2>
+            <RecordList records={current.records} />
+          </div>
         </div>
       )}
     </div>
+  )
+}
+
+function PayoutForm({ name, suggested, onSaved }) {
+  const [amount, setAmount] = useState('')
+  const [note, setNote] = useState('')
+  const [message, setMessage] = useState(null)
+
+  useEffect(() => { setAmount(''); setNote(''); setMessage(null) }, [name])
+
+  const submit = async (e) => {
+    e.preventDefault()
+    const value = Number(amount)
+    if (!amount || isNaN(value) || value === 0)
+      return setMessage({ error: true, text: 'Zadej částku (kladnou nebo zápornou).' })
+
+    const { error } = await supabase.from('earnings').insert([{
+      user_name: name, type: 'vyplata', amount: value, note: note.trim() || null, deleted: false,
+    }])
+    if (error) return setMessage({ error: true, text: 'Výplatu se nepodařilo uložit.' })
+    setMessage({ error: false, text: `Výplata ${kc(value)} uložena.` })
+    setAmount(''); setNote('')
+    onSaved()
+  }
+
+  return (
+    <form className="card form" onSubmit={submit}>
+      <h2 className="card__title">Zadat výplatu</h2>
+      <label className="label">Částka (Kč)</label>
+      <div className="inline">
+        <input type="number" inputMode="numeric" value={amount}
+          onChange={(e) => setAmount(e.target.value)} />
+        {Math.round(suggested) !== 0 && (
+          <button type="button" className="btn btn--ghost btn--small"
+            onClick={() => setAmount(String(Math.round(suggested)))}>
+            Doplnit {kc(suggested)}
+          </button>
+        )}
+      </div>
+      <label className="label">Poznámka (nepovinné)</label>
+      <input type="text" value={note} onChange={(e) => setNote(e.target.value)} />
+      <button type="submit" className="btn btn--primary btn--block">Uložit výplatu</button>
+      {message && <p className={`msg ${message.error ? 'msg--error' : 'msg--ok'}`}>{message.text}</p>}
+    </form>
   )
 }
