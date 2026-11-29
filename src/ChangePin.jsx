@@ -5,86 +5,37 @@ export default function ChangePin({ user }) {
   const [oldPin, setOldPin] = useState('')
   const [newPin, setNewPin] = useState('')
   const [confirmPin, setConfirmPin] = useState('')
-  const [message, setMessage] = useState('')
-  const [isError, setIsError] = useState(false)
+  const [message, setMessage] = useState(null)
 
   const handleSubmit = async (e) => {
     e.preventDefault()
-    setMessage('')
-    setIsError(false)
+    setMessage(null)
+    if (newPin !== confirmPin) return setMessage({ error: true, text: 'Nové PINy se neshodují.' })
+    if (!/^\d{4,}$/.test(newPin)) return setMessage({ error: true, text: 'PIN musí mít aspoň 4 číslice.' })
 
-    if (newPin !== confirmPin) {
-      setMessage('Nové PINy se neshodují')
-      setIsError(true)
-      return
-    }
+    const { data } = await supabase
+      .from('users').select('id').eq('name', user.name).eq('pin', oldPin).maybeSingle()
+    if (!data) return setMessage({ error: true, text: 'Současný PIN není správný.' })
 
-    if (newPin.length < 4) {
-      setMessage('PIN musí mít alespoň 4 číslice')
-      setIsError(true)
-      return
-    }
-
-    try {
-      const { data, error } = await supabase
-        .from('users')
-        .select('pin')
-        .eq('name', user.name)
-        .eq('pin', oldPin)
-        .single()
-
-      if (error || !data) {
-        setMessage('Starý PIN není správný')
-        setIsError(true)
-        return
-      }
-
-      const { error: updateError } = await supabase
-        .from('users')
-        .update({ pin: newPin })
-        .eq('name', user.name)
-
-      if (updateError) throw updateError
-
-      setMessage('PIN byl úspěšně změněn')
-      setOldPin('')
-      setNewPin('')
-      setConfirmPin('')
-    } catch (error) {
-      console.error('Chyba při změně PINu:', error)
-      setMessage('Chyba při změně PINu')
-      setIsError(true)
-    }
+    const { error } = await supabase.from('users').update({ pin: newPin }).eq('id', data.id)
+    if (error) return setMessage({ error: true, text: 'PIN se nepodařilo změnit.' })
+    setMessage({ error: false, text: 'PIN byl změněn.' })
+    setOldPin(''); setNewPin(''); setConfirmPin('')
   }
 
   return (
-    <div className="colorful-form">
-      <h3>Změna PINu</h3>
-      <form onSubmit={handleSubmit}>
-        <label>Starý PIN:</label>
-        <input
-          type="password"
-          value={oldPin}
-          onChange={(e) => setOldPin(e.target.value)}
-        />
-        <label>Nový PIN:</label>
-        <input
-          type="password"
-          value={newPin}
-          onChange={(e) => setNewPin(e.target.value)}
-        />
-        <label>Potvrď nový PIN:</label>
-        <input
-          type="password"
-          value={confirmPin}
-          onChange={(e) => setConfirmPin(e.target.value)}
-        />
-        <button type="submit">Změnit PIN</button>
-        {message && (
-          <p className={`form-message ${isError ? 'error' : 'success'}`}>{message}</p>
-        )}
+    <div className="narrow">
+      <form className="card form" onSubmit={handleSubmit}>
+        <h2 className="card__title">Změna PINu</h2>
+        <label className="label">Současný PIN</label>
+        <input type="password" inputMode="numeric" value={oldPin} onChange={(e) => setOldPin(e.target.value)} />
+        <label className="label">Nový PIN</label>
+        <input type="password" inputMode="numeric" value={newPin} onChange={(e) => setNewPin(e.target.value)} />
+        <label className="label">Nový PIN znovu</label>
+        <input type="password" inputMode="numeric" value={confirmPin} onChange={(e) => setConfirmPin(e.target.value)} />
+        <button type="submit" className="btn btn--primary btn--block">Změnit PIN</button>
+        {message && <p className={`msg ${message.error ? 'msg--error' : 'msg--ok'}`}>{message.text}</p>}
       </form>
     </div>
   )
 }
-
