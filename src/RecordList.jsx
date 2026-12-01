@@ -34,7 +34,10 @@ export default function RecordList({ records }) {
 }
 
 function Row({ r }) {
-  const t = TYPES[r.type] || { label: r.type, color: '#888' }
+  const isReturn = r.type === 'vyplata' && Number(r.amount) < 0
+  const t = isReturn
+    ? { label: 'Vrácení firmě', color: '#f59e0b' }
+    : TYPES[r.type] || { label: r.type, color: '#888' }
   const d = new Date(r.created_at)
   const value = recordValue(r)
   let detail = ''
@@ -53,7 +56,7 @@ function Row({ r }) {
           <span className="row__sub">{[detail, r.note].filter(Boolean).join(' · ')}</span>
         )}
       </span>
-      <span className={`row__amount${r.type === 'vyplata' ? ' row__amount--payout' : ''}`}>
+      <span className={`row__amount${isReturn ? ' row__amount--return' : r.type === 'vyplata' ? ' row__amount--payout' : ''}`}>
         {r.type === 'vyplata' ? kc(r.amount) : value ? `+${kc(value)}` : ''}
       </span>
     </li>

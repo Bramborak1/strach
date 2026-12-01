@@ -92,7 +92,7 @@ export default function AdminUserOverview() {
             </tbody>
           </table>
         </div>
-        <p className="hint">Klikni na brigádníka pro detail a zadání výplaty. Záporná částka = má odevzdat hotovost.</p>
+        <p className="hint">Klikni na brigádníka pro detail, výplatu nebo vrácení hotovosti. Záporná částka = má odevzdat hotovost.</p>
       </div>
 
       {current && (
@@ -117,44 +117,68 @@ export default function AdminUserOverview() {
 }
 
 function PayoutForm({ name, suggested, onSaved }) {
+  // Částka se zadává vždy kladně, směr určuje přepínač (na mobilu chybí mínus).
+  const [direction, setDirection] = useState('pay') // 'pay' = firma platí, 'return' = brigádník vrací
   const [amount, setAmount] = useState('')
   const [note, setNote] = useState('')
   const [message, setMessage] = useState(null)
 
-  useEffect(() => { setAmount(''); setNote(''); setMessage(null) }, [name])
+  useEffect(() => {
+    setAmount(''); setNote(''); setMessage(null)
+    setDirection(suggested < 0 ? 'return' : 'pay')
+  }, [name])
 
   const submit = async (e) => {
     e.preventDefault()
-    const value = Number(amount)
-    if (!amount || isNaN(value) || value === 0)
-      return setMessage({ error: true, text: 'Zadej částku (kladnou nebo zápornou).' })
+    const abs = Math.abs(Number(String(amount).replace(',', '.').replace(/\s/g, '')))
+    if (!amount || isNaN(abs) || abs === 0)
+      return setMessage({ error: true, text: 'Zadej částku.' })
+    const value = direction === 'return' ? -abs : abs
 
     const { error } = await supabase.from('earnings').insert([{
       user_name: name, type: 'vyplata', amount: value, note: note.trim() || null, deleted: false,
     }])
-    if (error) return setMessage({ error: true, text: 'Výplatu se nepodařilo uložit.' })
-    setMessage({ error: false, text: `Výplata ${kc(value)} uložena.` })
+    if (error) return setMessage({ error: true, text: 'Záznam se nepodařilo uložit.' })
+    setMessage({
+      error: false,
+      text: direction === 'return' ? `Vrácení ${kc(abs)} od brigádníka uloženo.` : `Výplata ${kc(abs)} uložena.`,
+    })
     setAmount(''); setNote('')
     onSaved()
   }
 
+  const fill = () => {
+    setDirection(suggested < 0 ? 'return' : 'pay')
+    setAmount(String(Math.abs(Math.round(suggested))))
+  }
+
   return (
     <form className="card form" onSubmit={submit}>
-      <h2 className="card__title">Zadat výplatu</h2>
+      <h2 className="card__title">Vyrovnání</h2>
+      <div className="segmented">
+        <button type="button" className={direction === 'pay' ? 'on' : ''} onClick={() => setDirection('pay')}>
+          Vyplácím brigádníkovi
+        </button>
+        <button type="button" className={direction === 'return' ? 'on' : ''} onClick={() => setDirection('return')}>
+          Brigádník vrací firmě
+        </button>
+      </div>
       <label className="label">Částka (Kč)</label>
       <div className="inline">
-        <input type="number" inputMode="numeric" value={amount}
-          onChange={(e) => setAmount(e.target.value)} />
+        <input type="text" inputMode="decimal" value={amount}
+          onChange={(e) => setAmount(e.target.value.replace('-', ''))} />
         {Math.round(suggested) !== 0 && (
-          <button type="button" className="btn btn--ghost btn--small"
-            onClick={() => setAmount(String(Math.round(suggested)))}>
-            Doplnit {kc(suggested)}
+          <button type="button" className="btn btn--ghost btn--small" onClick={fill}>
+            Vyrovnat vše ({kc(Math.abs(suggested))})
           </button>
         )}
       </div>
       <label className="label">Poznámka (nepovinné)</label>
-      <input type="text" value={note} onChange={(e) => setNote(e.target.value)} />
-      <button type="submit" className="btn btn--primary btn--block">Uložit výplatu</button>
+      <input type="text" value={note} onChange={(e) => setNote(e.target.value)}
+        placeholder={direction === 'return' ? 'např. převod na účet' : ''} />
+      <button type="submit" className="btn btn--primary btn--block">
+        {direction === 'return' ? 'Uložit vrácení' : 'Uložit výplatu'}
+      </button>
       {message && <p className={`msg ${message.error ? 'msg--error' : 'msg--ok'}`}>{message.text}</p>}
     </form>
   )
