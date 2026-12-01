@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { supabase } from './supabaseClient'
+import { login } from './lib/api'
 
 export default function LoginNamePin({ onLogin }) {
   const [name, setName] = useState('')
@@ -11,17 +11,13 @@ export default function LoginNamePin({ onLogin }) {
     e.preventDefault()
     setError('')
     setBusy(true)
-    const { data, error } = await supabase
-      .from('users')
-      .select('*')
-      .eq('name', name.trim())
-      .eq('pin', pin)
-      .maybeSingle()
-    setBusy(false)
-
-    if (error || !data) return setError('Špatné jméno nebo PIN')
-    if (data.active === false) return setError('Účet není aktivní. Ozvi se Milanovi.')
-    onLogin({ id: data.id, name: data.name })
+    try {
+      const user = await login(name, pin)
+      await onLogin(user)
+    } catch (err) {
+      setError(err.message)
+      setBusy(false)
+    }
   }
 
   return (
@@ -38,6 +34,7 @@ export default function LoginNamePin({ onLogin }) {
           {busy ? 'Přihlašuji…' : 'Přihlásit'}
         </button>
         {error && <p className="msg msg--error">{error}</p>}
+        <p className="hint">Přihlášení si zařízení pamatuje 30 dní. Na sdíleném počítači se odhlas.</p>
       </form>
     </div>
   )

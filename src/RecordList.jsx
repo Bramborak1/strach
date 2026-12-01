@@ -1,9 +1,10 @@
 import React, { useState } from 'react'
-import { TYPES, PAYMENTS, recordValue, groupByMonth, kc } from './lib/calc'
+import { PAYMENTS, recordValue, groupByMonth, kc, typeInfo, gameLabel } from './lib/calc'
 
 const PAGE = 3 // počet měsíců zobrazených na začátku
 
-export default function RecordList({ records }) {
+// canDelete(r) => bool, onDelete(r) => Promise; closedMonths: Set klíčů 'YYYY-MM-01'
+export default function RecordList({ records, canDelete, onDelete, closedMonths }) {
   const [months, setMonths] = useState(PAGE)
   if (!records.length) return <p className="muted">Zatím žádné záznamy.</p>
 
@@ -12,14 +13,20 @@ export default function RecordList({ records }) {
     <div className="records">
       {groups.slice(0, months).map((g) => {
         const total = g.items.reduce((s, r) => s + recordValue(r), 0)
+        const closed = closedMonths?.has(g.key)
         return (
           <section key={g.key} className="month">
             <header className="month__head">
-              <span className="month__name">{g.label}</span>
+              <span className="month__name">
+                {g.label}
+                {closed && <span className="badge">uzavřeno</span>}
+              </span>
               <span className="month__meta">{g.items.length} záznamů · práce {kc(total)}</span>
             </header>
             <ul className="rows">
-              {g.items.map((r) => <Row key={r.id} r={r} />)}
+              {g.items.map((r) => (
+                <Row key={r.id} r={r} deletable={!closed && canDelete?.(r)} onDelete={onDelete} />
+              ))}
             </ul>
           </section>
         )
@@ -33,17 +40,18 @@ export default function RecordList({ records }) {
   )
 }
 
-function Row({ r }) {
+function Row({ r, deletable, onDelete }) {
+  const [confirm, setConfirm] = useState(false)
+  const [busy, setBusy] = useState(false)
   const isReturn = r.type === 'vyplata' && Number(r.amount) < 0
-  const t = isReturn
-    ? { label: 'Vrácení firmě', color: '#f59e0b' }
-    : TYPES[r.type] || { label: r.type, color: '#888' }
+  const t = isReturn ? { label: 'Vrácení firmě', color: '#f59e0b' } : typeInfo(r.type)
   const d = new Date(r.created_at)
   const value = recordValue(r)
-  let detail = ''
-  if (r.type === 'uklid') detail = `${r.hours || 0} h`
-  if (r.payment) detail = PAYMENTS[r.payment] || r.payment
-  if (r.payment === 'hotove') detail = `Hotově ${kc(r.amount)}`
+  const details = []
+  if (r.game) details.push(gameLabel(r.game))
+  if (r.hours) details.push(`${String(r.hours).replace('.', ',')} h`)
+  if (r.payment) details.push(r.payment === 'hotove' ? `Hotově ${kc(r.amount)}` : PAYMENTS[r.payment] || r.payment)
+  if (r.note) details.push(r.note)
 
   return (
     <li className="row" style={{ '--accent': t.color }}>
@@ -52,13 +60,26 @@ function Row({ r }) {
       </span>
       <span className="row__main">
         <span className="row__type">{t.label}</span>
-        {(detail || r.note) && (
-          <span className="row__sub">{[detail, r.note].filter(Boolean).join(' · ')}</span>
+        {details.length > 0 && <span className="row__sub">{details.join(' · ')}</span>}
+      </span>
+      <span className="row__end">
+        <span className={`row__amount${isReturn ? ' row__amount--return' : r.type === 'vyplata' ? ' row__amount--payout' : ''}`}>
+          {r.type === 'vyplata' ? kc(r.amount) : value ? `+${kc(value)}` : ''}
+        </span>
+        {deletable && !confirm && (
+          <button className="row__del" title="Smazat záznam" onClick={() => setConfirm(true)}>✕</button>
         )}
       </span>
-      <span className={`row__amount${isReturn ? ' row__amount--return' : r.type === 'vyplata' ? ' row__amount--payout' : ''}`}>
-        {r.type === 'vyplata' ? kc(r.amount) : value ? `+${kc(value)}` : ''}
-      </span>
+      {confirm && (
+        <span className="row__confirm">
+          Smazat tento záznam?
+          <button className="btn btn--danger btn--small" disabled={busy}
+            onClick={async () => { setBusy(true); try { await onDelete(r) } finally { setBusy(false); setConfirm(false) } }}>
+            Smazat
+          </button>
+          <button className="btn btn--ghost btn--small" onClick={() => setConfirm(false)}>Ne</button>
+        </span>
+      )}
     </li>
   )
 }
