@@ -94,7 +94,7 @@ h1, h2 { margin: 0; }
 .chip small { color: var(--muted); font-size: 0.75rem; }
 .chip--on { background: color-mix(in srgb, var(--accent) 18%, var(--surface-2)); border-color: var(--accent); }
 .segmented { display: flex; background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; padding: 3px; }
-.segmented button { flex: 1; background: none; border: none; padding: 0.45rem 0.25rem; border-radius: 6px; color: var(--muted); font-weight: 600; }
+.segmented button { flex: 1; line-height: 1.2; background: none; border: none; padding: 0.45rem 0.25rem; border-radius: 6px; color: var(--muted); font-weight: 600; }
 .segmented button.on { background: var(--red); color: #fff; }
 
 .btn { border: 1px solid transparent; border-radius: 8px; padding: 0.6rem 1rem; font-weight: 600; transition: background 0.15s, border-color 0.15s; }
@@ -145,6 +145,7 @@ h1, h2 { margin: 0; }
 .row__sub { color: var(--muted); font-size: 0.82rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row__amount { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .row__amount--payout { color: var(--green); }
+.row__amount--return { color: var(--amber); }
 .records > .btn { margin-top: 1rem; }
 
 /* Tabulka */
