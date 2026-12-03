@@ -14,6 +14,11 @@ export const typeInfo = (key) =>
   key === 'vyplata' ? { label: 'Výplata', color: '#22c55e' } : typeMap[key] || { label: key, color: '#888888' }
 export const gameLabel = (key) => gameMap[key]?.label || key
 
+// Sazba, kterou dostane konkrétní brigádník (osobní, jinak standardní).
+export const rateFor = (t, personal) => (personal && personal[t.key] != null ? Number(personal[t.key]) : Number(t.rate))
+export const hasRate = (t) => t.kind === 'fixed' || t.kind === 'hourly'
+export const isCashIncome = (r) => typeMap[r.type]?.kind === 'cash'
+
 export const recordValue = (r) => (r.type === 'vyplata' ? 0 : Number(r.value || 0))
 
 // zbyva > 0: firma dluží brigádníkovi; zbyva < 0: brigádník má odevzdat

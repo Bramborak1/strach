@@ -6,6 +6,7 @@ const KINDS = {
   fixed: 'Pevná částka',
   hourly: 'Za hodinu',
   custom: 'Částku zadá brigádník',
+  cash: 'Příjem hotovosti (bez odměny)',
 }
 const COLORS = ['#ef4444', '#f59e0b', '#eab308', '#22c55e', '#14b8a6', '#3b82f6', '#a855f7', '#ec4899', '#9ca3af']
 
@@ -30,7 +31,7 @@ export default function AdminSettings({ settings, onSaved }) {
     <div className="stack narrow narrow--wide">
       <div className="card">
         <h2 className="card__title">Za co a kolik vyplácíme</h2>
-        <p className="hint hint--top">Změna sazby platí jen pro nové záznamy, staré zůstanou, jak byly. Typ, který už nechceš používat, vypni (historie zůstane).</p>
+        <p className="hint hint--top">Změna sazby platí jen pro nové záznamy, staré zůstanou, jak byly. Standardní sazbu mají všichni, komu v „Brigádníci → Sazby“ nenastavíš osobní. Typ, který už nechceš používat, vypni (historie zůstane).</p>
         <ul className="people">
           {settings.types.map((t) => (
             <RewardType key={t.key} t={t}
@@ -68,8 +69,11 @@ export default function AdminSettings({ settings, onSaved }) {
 }
 
 function describe(t) {
-  if (t.kind === 'fixed') return kc(t.rate)
-  if (t.kind === 'hourly') return `${kc(t.rate)} / h`
+  const start = t.start_rate != null && Number(t.start_rate) !== Number(t.rate)
+    ? `, nástupní ${kc(t.start_rate)}${t.kind === 'hourly' ? ' / h' : ''}` : ''
+  if (t.kind === 'fixed') return kc(t.rate) + start
+  if (t.kind === 'hourly') return `${kc(t.rate)} / h` + start
+  if (t.kind === 'cash') return 'brigádník zapíše přijatou hotovost'
   return 'částku zadá brigádník'
 }
 
@@ -110,17 +114,20 @@ function NewRewardType({ onSave }) {
 }
 
 function TypeForm({ initial, onSave, onCancel }) {
-  const [f, setF] = useState({ ...initial, rate: String(initial.rate ?? '') })
+  const [f, setF] = useState({ ...initial, rate: String(initial.rate ?? ''), start_rate: initial.start_rate == null ? '' : String(initial.start_rate) })
   const [err, setErr] = useState('')
   const set = (k, v) => setF({ ...f, [k]: v })
 
   const submit = (e) => {
     e.preventDefault()
     if (!f.label.trim()) return setErr('Zadej název.')
-    const rate = f.kind === 'custom' ? 0 : parseNumber(f.rate)
-    if (f.kind !== 'custom' && !(rate >= 0)) return setErr('Zadej sazbu.')
+    const withRate = f.kind === 'fixed' || f.kind === 'hourly'
+    const rate = withRate ? parseNumber(f.rate) : 0
+    if (withRate && !(rate >= 0)) return setErr('Zadej sazbu.')
+    const start = withRate && String(f.start_rate).trim() !== '' ? parseNumber(f.start_rate) : null
+    if (start != null && !(start >= 0)) return setErr('Nástupní sazba musí být číslo.')
     setErr('')
-    onSave({ ...f, label: f.label.trim(), rate })
+    onSave({ ...f, label: f.label.trim(), rate, start_rate: start })
   }
 
   return (
@@ -137,13 +144,24 @@ function TypeForm({ initial, onSave, onCancel }) {
           </select>
         </div>
       </div>
-      {f.kind !== 'custom' && (
-        <>
-          <label className="label">{f.kind === 'hourly' ? 'Sazba za hodinu (Kč)' : 'Odměna (Kč)'}</label>
-          <input value={f.rate} inputMode="decimal" onChange={(e) => set('rate', e.target.value)} />
-        </>
+      {(f.kind === 'fixed' || f.kind === 'hourly') && (
+        <div className="grid2">
+          <div>
+            <label className="label">{f.kind === 'hourly' ? 'Standardní sazba za hodinu (Kč)' : 'Standardní odměna (Kč)'}</label>
+            <input value={f.rate} inputMode="decimal" onChange={(e) => set('rate', e.target.value)} />
+          </div>
+          <div>
+            <label className="label">Nástupní sazba (Kč)</label>
+            <input value={f.start_rate} inputMode="decimal" onChange={(e) => set('start_rate', e.target.value)} placeholder="stejná jako standardní" />
+          </div>
+        </div>
       )}
-      <label className="check"><input type="checkbox" checked={f.has_payment} onChange={(e) => set('has_payment', e.target.checked)} /> Ptát se, jak zákazník platil (hotovost se počítá do vyúčtování)</label>
+      {(f.kind === 'fixed' || f.kind === 'hourly') && (
+        <p className="hint">Nástupní sazbu dostane nově přidaný brigádník, dokud mu ji v „Brigádníci → Sazby“ nezměníš. Prázdné = hned standardní.</p>
+      )}
+      {f.kind !== 'cash' && (
+        <label className="check"><input type="checkbox" checked={f.has_payment} onChange={(e) => set('has_payment', e.target.checked)} /> Ptát se, jak zákazník platil (hotovost se počítá do vyúčtování)</label>
+      )}
       <label className="check"><input type="checkbox" checked={f.has_game} onChange={(e) => set('has_game', e.target.checked)} /> Ptát se, o kterou hru šlo</label>
       <label className="label">Barva</label>
       <div className="swatches">

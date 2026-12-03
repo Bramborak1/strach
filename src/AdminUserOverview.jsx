@@ -4,7 +4,7 @@ import RecordList from './RecordList'
 import { loadRecords, loadUsers, loadClosings, rpc } from './lib/api'
 import {
   summarize, kc, DEBT_ALERT, monthKey, monthLabel, downloadCsv, parseNumber,
-  recordValue, typeInfo, gameLabel, PAYMENTS,
+  recordValue, typeInfo, gameLabel, PAYMENTS, isCashIncome,
 } from './lib/calc'
 
 const nextMonth = (key) => {
@@ -131,6 +131,8 @@ export default function AdminUserOverview() {
         </div>
         <p className="hint">Klikni na brigádníka pro měsíční vyúčtování, výplatu nebo vrácení hotovosti. Záporná částka = má odevzdat hotovost. Export stáhne vyúčtování vybraného měsíce pro všechny.</p>
       </div>
+
+      <CashIncome records={records} />
 
       {error && <p className="msg msg--error">{error}</p>}
 
@@ -292,5 +294,42 @@ function PayoutForm({ name, suggested, onSaved }) {
       </button>
       {message && <p className={`msg ${message.error ? 'msg--error' : 'msg--ok'}`}>{message.text}</p>}
     </form>
+  )
+}
+
+// Hotovost přijatá mimo hry (vouchery apod.) od všech brigádníků, posledních 60 dní.
+function CashIncome({ records }) {
+  const since = Date.now() - 60 * 24 * 60 * 60 * 1000
+  const items = records.filter((r) => isCashIncome(r) && new Date(r.created_at).getTime() >= since)
+  const total = items.reduce((s, r) => s + Number(r.amount || 0), 0)
+  return (
+    <div className="card">
+      <div className="card__head">
+        <h2 className="card__title">Přijatá hotovost mimo hry</h2>
+        <span className="muted small">60 dní · {kc(total)}</span>
+      </div>
+      {items.length === 0 ? (
+        <p className="muted">Za posledních 60 dní nikdo nezapsal hotovost mimo hry (vouchery apod.).</p>
+      ) : (
+        <div className="table-wrap">
+          <table className="table">
+            <thead>
+              <tr><th>Datum</th><th>Kdo</th><th className="num">Částka</th><th>Za co</th></tr>
+            </thead>
+            <tbody>
+              {items.map((r) => (
+                <tr key={r.id}>
+                  <td className="muted">{new Date(r.created_at).toLocaleString('cs-CZ', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' })}</td>
+                  <td>{r.user_name}</td>
+                  <td className="num strong">{kc(r.amount)}</td>
+                  <td>{r.note}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <p className="hint">Brigádník ji zapisuje jako „Příjem hotovosti“. Počítá se do „Hotovost u sebe“, takže se mu odečte při vyúčtování.</p>
+    </div>
   )
 }

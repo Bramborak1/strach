@@ -15,6 +15,7 @@ const MESSAGES = {
   FORBIDDEN: 'Na tohle nemáš oprávnění.',
   INVALID_HOURS: 'Zadej počet hodin.',
   INVALID_AMOUNT: 'Zadej částku.',
+  INVALID_NOTE: 'Napiš, za co hotovost je.',
   INVALID_TYPE: 'Tento typ záznamu už není aktivní.',
   INVALID: 'Vyplň všechny údaje.',
   NOT_FOUND: 'Záznam nebyl nalezen.',

@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { PAYMENTS, recordValue, groupByMonth, kc, typeInfo, gameLabel } from './lib/calc'
+import { PAYMENTS, recordValue, groupByMonth, kc, typeInfo, gameLabel, isCashIncome } from './lib/calc'
 
 const PAGE = 3 // počet měsíců zobrazených na začátku
 
@@ -47,10 +47,11 @@ function Row({ r, deletable, onDelete }) {
   const t = isReturn ? { label: 'Vrácení firmě', color: '#f59e0b' } : typeInfo(r.type)
   const d = new Date(r.created_at)
   const value = recordValue(r)
+  const cash = isCashIncome(r)
   const details = []
   if (r.game) details.push(gameLabel(r.game))
   if (r.hours) details.push(`${String(r.hours).replace('.', ',')} h`)
-  if (r.payment) details.push(r.payment === 'hotove' ? `Hotově ${kc(r.amount)}` : PAYMENTS[r.payment] || r.payment)
+  if (r.payment && !cash) details.push(r.payment === 'hotove' ? `Hotově ${kc(r.amount)}` : PAYMENTS[r.payment] || r.payment)
   if (r.note) details.push(r.note)
 
   return (
@@ -63,8 +64,8 @@ function Row({ r, deletable, onDelete }) {
         {details.length > 0 && <span className="row__sub">{details.join(' · ')}</span>}
       </span>
       <span className="row__end">
-        <span className={`row__amount${isReturn ? ' row__amount--return' : r.type === 'vyplata' ? ' row__amount--payout' : ''}`}>
-          {r.type === 'vyplata' ? kc(r.amount) : value ? `+${kc(value)}` : ''}
+        <span className={`row__amount${isReturn ? ' row__amount--return' : r.type === 'vyplata' ? ' row__amount--payout' : cash ? ' row__amount--cash' : ''}`}>
+          {r.type === 'vyplata' || cash ? kc(r.amount) : value ? `+${kc(value)}` : ''}
         </span>
         {deletable && !confirm && (
           <button className="row__del" title="Smazat záznam" onClick={() => setConfirm(true)}>✕</button>

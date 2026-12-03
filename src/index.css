@@ -146,6 +146,7 @@ h1, h2 { margin: 0; }
 .row__amount { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .row__amount--payout { color: var(--green); }
 .row__amount--return { color: var(--amber); }
+.row__amount--cash { color: var(--amber); font-weight: 600; }
 .records > .btn { margin-top: 1rem; }
 
 /* Tabulka */

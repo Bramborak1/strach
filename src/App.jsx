@@ -89,7 +89,7 @@ function App() {
         {activeTab === 'earnings' && <UserEarningsOverview user={user} settings={settings} />}
         {activeTab === 'pin' && <ChangePin />}
         {isAdmin && activeTab === 'adminOverview' && <AdminUserOverview />}
-        {isAdmin && activeTab === 'adminWorkers' && <AdminWorkers me={user} />}
+        {isAdmin && activeTab === 'adminWorkers' && <AdminWorkers me={user} settings={settings} />}
         {isAdmin && activeTab === 'adminStats' && <AdminStats settings={settings} />}
         {isAdmin && activeTab === 'adminSettings' && (
           <AdminSettings settings={settings} onSaved={reloadSettings} />

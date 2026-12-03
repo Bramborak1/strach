@@ -1,11 +1,13 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import { loadUsers, loadRecords, rpc } from './lib/api'
+import { kc, hasRate, parseNumber } from './lib/calc'
 
 const validPin = (p) => /^\d{4,}$/.test(p)
 
 // Správa brigádníků: přidat, změnit PIN, deaktivovat / znovu aktivovat.
 // Deaktivace nemaže historii; smazat jde jen brigádníka bez záznamů.
-export default function AdminWorkers({ me }) {
+export default function AdminWorkers({ me, settings }) {
+  const rateTypes = settings.types.filter((t) => hasRate(t) && t.active)
   const [users, setUsers] = useState(null)
   const [counts, setCounts] = useState({})
   const [message, setMessage] = useState(null)
@@ -43,7 +45,7 @@ export default function AdminWorkers({ me }) {
 
   return (
     <div className="stack narrow">
-      <AddWorker onAdd={(name, pin) =>
+      <AddWorker rateTypes={rateTypes} onAdd={(name, pin) =>
         run(() => rpc('api_add_user', { p_name: name, p_pin: pin }), `Brigádník ${name} přidán.`)} />
 
       {message && <p className={`msg ${message.error ? 'msg--error' : 'msg--ok'}`}>{message.text}</p>}
@@ -52,7 +54,7 @@ export default function AdminWorkers({ me }) {
         <h2 className="card__title">Aktivní ({active.length})</h2>
         <ul className="people">
           {active.map((u) => (
-            <Person key={u.id} u={u} me={me} count={counts[u.name] || 0} run={run} />
+            <Person key={u.id} u={u} me={me} count={counts[u.name] || 0} run={run} rateTypes={rateTypes} />
           ))}
         </ul>
       </div>
@@ -63,7 +65,7 @@ export default function AdminWorkers({ me }) {
           <p className="hint">Nemůžou se přihlásit, jejich historie a výplaty zůstávají.</p>
           <ul className="people">
             {inactive.map((u) => (
-              <Person key={u.id} u={u} me={me} count={counts[u.name] || 0} run={run} />
+              <Person key={u.id} u={u} me={me} count={counts[u.name] || 0} run={run} rateTypes={rateTypes} />
             ))}
           </ul>
         </div>
@@ -72,7 +74,7 @@ export default function AdminWorkers({ me }) {
   )
 }
 
-function AddWorker({ onAdd }) {
+function AddWorker({ onAdd, rateTypes }) {
   const [name, setName] = useState('')
   const [pin, setPin] = useState('')
   const [err, setErr] = useState('')
@@ -101,12 +103,13 @@ function AddWorker({ onAdd }) {
       <button type="submit" className="btn btn--primary btn--block">Přidat</button>
       {err && <p className="msg msg--error">{err}</p>}
       <p className="hint">PIN pak brigádníkovi pošli, změnit si ho může sám v „Změna PINu“.</p>
+      <p className="hint">Nový brigádník dostane nástupní sazby: {rateTypes.map((t) => `${t.label} ${kc(t.start_rate ?? t.rate)}${t.kind === 'hourly' ? '/h' : ''}`).join(', ')}. Upravíš je u něj tlačítkem „Sazby“, nástupní sazby v Nastavení.</p>
     </form>
   )
 }
 
-function Person({ u, me, count, run }) {
-  const [mode, setMode] = useState(null) // 'pin' | 'deactivate' | 'delete'
+function Person({ u, me, count, run, rateTypes }) {
+  const [mode, setMode] = useState(null) // 'pin' | 'rates' | 'deactivate' | 'delete'
   const [pin, setPin] = useState('')
   const isAdmin = u.id === me.id
 
@@ -118,8 +121,10 @@ function Person({ u, me, count, run }) {
         <div>
           <strong>{u.name}</strong>
           <span className="muted small"> · {count} záznamů</span>
+          <RateSummary u={u} rateTypes={rateTypes} />
         </div>
         <div className="actions">
+          <button className="btn btn--ghost btn--small" onClick={() => setMode(mode === 'rates' ? null : 'rates')}>Sazby</button>
           <button className="btn btn--ghost btn--small" onClick={() => setMode(mode === 'pin' ? null : 'pin')}>PIN</button>
           {!isAdmin && (u.active ? (
             <button className="btn btn--ghost btn--small" onClick={() => setMode(mode === 'deactivate' ? null : 'deactivate')}>Odebrat</button>
@@ -145,6 +150,11 @@ function Person({ u, me, count, run }) {
           <button className="btn btn--primary btn--small" disabled={!validPin(pin)}>Uložit</button>
           <button type="button" className="btn btn--ghost btn--small" onClick={close}>Zrušit</button>
         </form>
+      )}
+
+      {mode === 'rates' && (
+        <RatesForm u={u} rateTypes={rateTypes} onCancel={close}
+          onSave={async (p) => { if (await run(() => rpc('api_set_user_rates', { p_id: u.id, p }), `Sazby pro ${u.name} uloženy. Platí pro nové záznamy.`)) close() }} />
       )}
 
       {mode === 'deactivate' && (
@@ -173,5 +183,61 @@ function Person({ u, me, count, run }) {
         </div>
       )}
     </li>
+  )
+}
+
+const unit = (t) => (t.kind === 'hourly' ? ' / h' : '')
+
+// Osobní sazby, které se liší od standardu (jinak nic, ať je seznam přehledný).
+function RateSummary({ u, rateTypes }) {
+  const own = rateTypes.filter((t) => u.rates?.[t.key] != null && Number(u.rates[t.key]) !== Number(t.rate))
+  if (!own.length) return null
+  return (
+    <div className="muted small">
+      Osobní sazby: {own.map((t) => `${t.label} ${kc(u.rates[t.key])}${unit(t)}`).join(' · ')}
+    </div>
+  )
+}
+
+function RatesForm({ u, rateTypes, onSave, onCancel }) {
+  const [vals, setVals] = useState(() =>
+    Object.fromEntries(rateTypes.map((t) => [t.key, u.rates?.[t.key] != null ? String(u.rates[t.key]) : ''])))
+  const [err, setErr] = useState('')
+
+  const submit = (e) => {
+    e.preventDefault()
+    const p = {}
+    for (const t of rateTypes) {
+      const v = String(vals[t.key]).trim()
+      if (v === '') { p[t.key] = null; continue }
+      const n = parseNumber(v)
+      if (!(n >= 0)) return setErr(`${t.label}: zadej číslo.`)
+      // stejná jako standardní = bez osobní sazby, ať ji pak posune změna standardu
+      p[t.key] = n === Number(t.rate) ? null : n
+    }
+    setErr('')
+    onSave(p)
+  }
+
+  return (
+    <form className="person__panel form" onSubmit={submit}>
+      <p className="hint hint--top">Prázdné pole = standardní sazba. Změna platí jen pro záznamy zapsané od teď, starší výplaty se nemění.</p>
+      <div className="grid2">
+        {rateTypes.map((t) => (
+          <div key={t.key}>
+            <label className="label">{t.label}{unit(t) && ' (za hodinu)'}</label>
+            <input value={vals[t.key]} inputMode="decimal" placeholder={`standardní ${kc(t.rate)}`}
+              onChange={(e) => setVals({ ...vals, [t.key]: e.target.value })} />
+          </div>
+        ))}
+      </div>
+      <div className="inline mt">
+        <button type="submit" className="btn btn--primary btn--small">Uložit sazby</button>
+        <button type="button" className="btn btn--ghost btn--small"
+          onClick={() => setVals(Object.fromEntries(rateTypes.map((t) => [t.key, ''])))}>Vše standardní</button>
+        <button type="button" className="btn btn--ghost btn--small" onClick={onCancel}>Zrušit</button>
+      </div>
+      {err && <p className="msg msg--error">{err}</p>}
+    </form>
   )
 }
