@@ -1,26 +1,43 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
-import { supabase } from './supabaseClient'
 import SummaryCard from './SummaryCard'
 import RecordList from './RecordList'
-import { loadRecords, loadUsers } from './lib/api'
-import { summarize, kc, DEBT_ALERT } from './lib/calc'
+import { loadRecords, loadUsers, loadClosings, rpc } from './lib/api'
+import {
+  summarize, kc, DEBT_ALERT, monthKey, monthLabel, downloadCsv, parseNumber,
+  recordValue, typeInfo, gameLabel, PAYMENTS, isCashIncome,
+} from './lib/calc'
+
+const nextMonth = (key) => {
+  const d = new Date(key + 'T12:00:00')
+  d.setMonth(d.getMonth() + 1)
+  return monthKey(d.toISOString())
+}
+
+// Měsíční vyúčtování: pohyby v měsíci + zůstatek ke konci měsíce
+function statement(records, key) {
+  const inMonth = records.filter((r) => monthKey(r.created_at) === key)
+  const upToEnd = records.filter((r) => monthKey(r.created_at) < nextMonth(key))
+  return { ...summarize(inMonth), count: inMonth.length, zustatek: summarize(upToEnd).zbyva, inMonth }
+}
 
 // Přehled všech brigádníků v jedné tabulce + detail vybraného.
 export default function AdminUserOverview() {
   const [users, setUsers] = useState([])
   const [records, setRecords] = useState(null)
+  const [closings, setClosings] = useState([])
   const [selected, setSelected] = useState('')
   const [error, setError] = useState('')
+  const [exportMonth, setExportMonth] = useState(monthKey(new Date().toISOString()))
 
   const reload = useCallback(async () => {
     try {
-      const [u, r] = await Promise.all([loadUsers(), loadRecords()])
+      const [u, r, c] = await Promise.all([loadUsers(), loadRecords(), loadClosings()])
       setUsers(u)
       setRecords(r)
+      setClosings(c)
       setError('')
     } catch (e) {
-      console.error(e)
-      setError('Data se nepodařilo načíst.')
+      setError(e.message)
     }
   }, [])
 
@@ -38,12 +55,28 @@ export default function AdminUserOverview() {
       .sort((a, b) => b.summary.zbyva - a.summary.zbyva)
   }, [users, records])
 
+  const months = useMemo(() => {
+    const set = new Set((records || []).map((r) => monthKey(r.created_at)))
+    set.add(monthKey(new Date().toISOString()))
+    return [...set].sort().reverse()
+  }, [records])
+
+  if (error && !records) return <p className="msg msg--error">{error}</p>
+  if (!records) return <p className="muted">Načítám…</p>
+
   const current = rows.find((r) => r.name === selected)
   const totalOwed = rows.reduce((s, r) => s + Math.max(0, r.summary.zbyva), 0)
   const totalDue = rows.reduce((s, r) => s + Math.max(0, -r.summary.zbyva), 0)
 
-  if (error) return <p className="msg msg--error">{error}</p>
-  if (!records) return <p className="muted">Načítám…</p>
+  const exportAll = () => {
+    const out = [['Brigádník', 'Záznamů', 'Hodnota práce', 'Hotovost u sebe', 'Vyplaceno / vráceno', 'Zůstatek ke konci měsíce', 'Uzavřeno']]
+    for (const r of rows) {
+      const s = statement(r.records, exportMonth)
+      const closed = closings.some((c) => c.user_name === r.name && c.month === exportMonth)
+      out.push([r.name, s.count, s.hodnota, s.hotovost, s.vyplaceno, Math.round(s.zustatek), closed ? 'ano' : 'ne'])
+    }
+    downloadCsv(`vyuctovani-${exportMonth.slice(0, 7)}.csv`, out)
+  }
 
   return (
     <div className="stack">
@@ -54,7 +87,15 @@ export default function AdminUserOverview() {
       </div>
 
       <div className="card">
-        <h2 className="card__title">Stav účtů</h2>
+        <div className="card__head card__head--wrap">
+          <h2 className="card__title">Stav účtů</h2>
+          <div className="inline">
+            <select value={exportMonth} onChange={(e) => setExportMonth(e.target.value)} className="select--small">
+              {months.map((m) => <option key={m} value={m}>{monthLabel(m)}</option>)}
+            </select>
+            <button className="btn btn--ghost btn--small" onClick={exportAll}>Export do Excelu</button>
+          </div>
+        </div>
         <div className="table-wrap">
           <table className="table">
             <thead>
@@ -69,11 +110,9 @@ export default function AdminUserOverview() {
             </thead>
             <tbody>
               {rows.map((r) => (
-                <tr
-                  key={r.name}
+                <tr key={r.name}
                   className={`clickable${selected === r.name ? ' selected' : ''}`}
-                  onClick={() => setSelected(selected === r.name ? '' : r.name)}
-                >
+                  onClick={() => setSelected(selected === r.name ? '' : r.name)}>
                   <td>
                     {r.name}
                     {!r.active && <span className="badge">neaktivní</span>}
@@ -84,61 +123,134 @@ export default function AdminUserOverview() {
                   <td className="num hide-sm">{kc(r.summary.hodnota)}</td>
                   <td className="num hide-sm">{kc(r.summary.hotovost)}</td>
                   <td className="num hide-sm">{kc(r.summary.vyplaceno)}</td>
-                  <td className="hide-sm muted">
-                    {r.last ? new Date(r.last).toLocaleDateString('cs-CZ') : '–'}
-                  </td>
+                  <td className="hide-sm muted">{r.last ? new Date(r.last).toLocaleDateString('cs-CZ') : '–'}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
-        <p className="hint">Klikni na brigádníka pro detail, výplatu nebo vrácení hotovosti. Záporná částka = má odevzdat hotovost.</p>
+        <p className="hint">Klikni na brigádníka pro měsíční vyúčtování, výplatu nebo vrácení hotovosti. Záporná částka = má odevzdat hotovost. Export stáhne vyúčtování vybraného měsíce pro všechny.</p>
       </div>
 
+      <CashIncome records={records} />
+
+      {error && <p className="msg msg--error">{error}</p>}
+
       {current && (
-        <div className="layout">
-          <div className="layout__side">
-            <h2 className="section-title">{current.name}</h2>
-            <SummaryCard summary={current.summary} perspective="admin" />
-            <PayoutForm
-              name={current.name}
-              suggested={current.summary.zbyva}
-              onSaved={reload}
-            />
-          </div>
-          <div className="layout__main card">
-            <h2 className="card__title">Historie – {current.name}</h2>
-            <RecordList records={current.records} />
-          </div>
-        </div>
+        <Detail key={current.name} row={current} closings={closings} onChanged={reload} onError={setError} />
       )}
+    </div>
+  )
+}
+
+function Detail({ row, closings, onChanged, onError }) {
+  const months = useMemo(() => {
+    const set = new Set(row.records.map((r) => monthKey(r.created_at)))
+    set.add(monthKey(new Date().toISOString()))
+    return [...set].sort().reverse()
+  }, [row.records])
+  const [month, setMonth] = useState(months[0])
+  const closedSet = new Set(closings.filter((c) => c.user_name === row.name).map((c) => c.month))
+  const s = statement(row.records, month)
+  const isClosed = closedSet.has(month)
+
+  const setClosed = async (closed) => {
+    try {
+      await rpc('api_set_month_closed', { p_user: row.name, p_month: month, p_closed: closed })
+      onChanged()
+    } catch (e) { onError(e.message) }
+  }
+
+  const onDelete = async (r) => {
+    try {
+      await rpc('api_delete_record', { p_id: r.id })
+      onChanged()
+    } catch (e) { onError(e.message) }
+  }
+
+  const exportDetail = () => {
+    const out = [['Datum', 'Typ', 'Hra', 'Hodiny', 'Platba', 'Hotovost / výplata', 'Odměna', 'Poznámka']]
+    for (const r of [...s.inMonth].reverse()) {
+      out.push([
+        new Date(r.created_at).toLocaleString('cs-CZ'),
+        r.type === 'vyplata' ? (Number(r.amount) < 0 ? 'Vrácení firmě' : 'Výplata') : typeInfo(r.type).label,
+        r.game ? gameLabel(r.game) : '',
+        r.hours ?? '',
+        r.payment ? PAYMENTS[r.payment] || r.payment : '',
+        r.payment === 'hotove' || r.type === 'vyplata' ? r.amount : '',
+        recordValue(r) || '',
+        r.note || '',
+      ])
+    }
+    out.push([])
+    out.push(['Hodnota práce', s.hodnota])
+    out.push(['Hotovost u sebe', s.hotovost])
+    out.push(['Vyplaceno / vráceno', s.vyplaceno])
+    out.push(['Zůstatek ke konci měsíce', Math.round(s.zustatek)])
+    downloadCsv(`vyuctovani-${row.name}-${month.slice(0, 7)}.csv`, out)
+  }
+
+  return (
+    <div className="layout">
+      <div className="layout__side">
+        <h2 className="section-title">{row.name}</h2>
+        <SummaryCard summary={row.summary} perspective="admin" />
+
+        <div className="card">
+          <div className="card__head">
+            <h2 className="card__title">Vyúčtování</h2>
+            <select value={month} onChange={(e) => setMonth(e.target.value)} className="select--small">
+              {months.map((m) => <option key={m} value={m}>{monthLabel(m)}</option>)}
+            </select>
+          </div>
+          <dl className="statement">
+            <dt>Záznamů</dt><dd>{s.count}</dd>
+            <dt>Hodnota práce</dt><dd>{kc(s.hodnota)}</dd>
+            <dt>Hotovost u sebe</dt><dd>{kc(s.hotovost)}</dd>
+            <dt>Vyplaceno / vráceno</dt><dd>{kc(s.vyplaceno)}</dd>
+            <dt className="strong">Zůstatek ke konci měsíce</dt>
+            <dd className={`strong ${s.zustatek < 0 ? 'due' : ''}`}>{kc(s.zustatek)}</dd>
+          </dl>
+          <div className="inline inline--wrap">
+            {isClosed ? (
+              <>
+                <span className="badge badge--ok">Měsíc uzavřen</span>
+              </>
+            ) : (
+              <button className="btn btn--ghost btn--small" onClick={() => setClosed(true)}>Uzavřít měsíc</button>
+            )}
+            <button className="btn btn--ghost btn--small" onClick={exportDetail}>Export do Excelu</button>
+          </div>
+          <p className="hint">V uzavřeném měsíci nejde mazat záznamy.</p>
+        </div>
+
+        <PayoutForm name={row.name} suggested={row.summary.zbyva} onSaved={onChanged} />
+      </div>
+      <div className="layout__main card">
+        <h2 className="card__title">Historie – {row.name}</h2>
+        <RecordList records={row.records} canDelete={() => true} onDelete={onDelete} closedMonths={closedSet} />
+      </div>
     </div>
   )
 }
 
 function PayoutForm({ name, suggested, onSaved }) {
   // Částka se zadává vždy kladně, směr určuje přepínač (na mobilu chybí mínus).
-  const [direction, setDirection] = useState('pay') // 'pay' = firma platí, 'return' = brigádník vrací
+  const [direction, setDirection] = useState(suggested < 0 ? 'return' : 'pay')
   const [amount, setAmount] = useState('')
   const [note, setNote] = useState('')
   const [message, setMessage] = useState(null)
 
-  useEffect(() => {
-    setAmount(''); setNote(''); setMessage(null)
-    setDirection(suggested < 0 ? 'return' : 'pay')
-  }, [name])
-
   const submit = async (e) => {
     e.preventDefault()
-    const abs = Math.abs(Number(String(amount).replace(',', '.').replace(/\s/g, '')))
-    if (!amount || isNaN(abs) || abs === 0)
-      return setMessage({ error: true, text: 'Zadej částku.' })
+    const abs = Math.abs(parseNumber(amount))
+    if (!amount || isNaN(abs) || abs === 0) return setMessage({ error: true, text: 'Zadej částku.' })
     const value = direction === 'return' ? -abs : abs
-
-    const { error } = await supabase.from('earnings').insert([{
-      user_name: name, type: 'vyplata', amount: value, note: note.trim() || null, deleted: false,
-    }])
-    if (error) return setMessage({ error: true, text: 'Záznam se nepodařilo uložit.' })
+    try {
+      await rpc('api_add_payout', { p_user: name, p_amount: value, p_note: note })
+    } catch (err) {
+      return setMessage({ error: true, text: err.message })
+    }
     setMessage({
       error: false,
       text: direction === 'return' ? `Vrácení ${kc(abs)} od brigádníka uloženo.` : `Výplata ${kc(abs)} uložena.`,
@@ -181,5 +293,42 @@ function PayoutForm({ name, suggested, onSaved }) {
       </button>
       {message && <p className={`msg ${message.error ? 'msg--error' : 'msg--ok'}`}>{message.text}</p>}
     </form>
+  )
+}
+
+// Hotovost přijatá mimo hry (vouchery apod.) od všech brigádníků, posledních 60 dní.
+function CashIncome({ records }) {
+  const since = Date.now() - 60 * 24 * 60 * 60 * 1000
+  const items = records.filter((r) => isCashIncome(r) && new Date(r.created_at).getTime() >= since)
+  const total = items.reduce((s, r) => s + Number(r.amount || 0), 0)
+  return (
+    <div className="card">
+      <div className="card__head">
+        <h2 className="card__title">Přijatá hotovost mimo hry</h2>
+        <span className="muted small">60 dní · {kc(total)}</span>
+      </div>
+      {items.length === 0 ? (
+        <p className="muted">Za posledních 60 dní nikdo nezapsal hotovost mimo hry (vouchery apod.).</p>
+      ) : (
+        <div className="table-wrap">
+          <table className="table">
+            <thead>
+              <tr><th>Datum</th><th>Kdo</th><th className="num">Částka</th><th>Za co</th></tr>
+            </thead>
+            <tbody>
+              {items.map((r) => (
+                <tr key={r.id}>
+                  <td className="muted">{new Date(r.created_at).toLocaleString('cs-CZ', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' })}</td>
+                  <td>{r.user_name}</td>
+                  <td className="num strong">{kc(r.amount)}</td>
+                  <td>{r.note}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <p className="hint">Brigádník ji zapisuje jako „Příjem hotovosti“. Počítá se do „Hotovost u sebe“, takže se mu odečte při vyúčtování.</p>
+    </div>
   )
 }

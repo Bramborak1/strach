@@ -146,6 +146,7 @@ h1, h2 { margin: 0; }
 .row__amount { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .row__amount--payout { color: var(--green); }
 .row__amount--return { color: var(--amber); }
+.row__amount--cash { color: var(--amber); font-weight: 600; }
 .records > .btn { margin-top: 1rem; }
 
 /* Tabulka */
@@ -175,3 +176,32 @@ h1, h2 { margin: 0; }
 .login { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 1rem; }
 .login__card { width: 100%; max-width: 380px; }
 .login__title { font-size: 1rem; text-align: center; color: var(--muted); font-weight: 500; margin-bottom: 0.5rem; }
+
+/* v2 */
+.mt { margin-top: 0.75rem; }
+.hint--top { margin: -0.4rem 0 0.75rem; }
+.card__head--wrap { flex-wrap: wrap; gap: 0.5rem; }
+.inline--wrap { flex-wrap: wrap; }
+.select--small { width: auto; padding: 0.35rem 0.5rem; font-size: 0.85rem; }
+.narrow--wide { max-width: 720px; }
+.cap { text-transform: capitalize; }
+.badge--ok { color: var(--green); border-color: #166534; margin-left: 0; }
+.month__name .badge { text-transform: none; }
+.statement { display: grid; grid-template-columns: 1fr auto; gap: 0.35rem 1rem; margin: 0 0 0.9rem; font-variant-numeric: tabular-nums; }
+.statement dt { color: var(--muted); }
+.statement dd { margin: 0; text-align: right; }
+.statement .strong { font-weight: 700; color: var(--text); }
+.statement .due { color: #fbbf24; }
+.row { grid-template-columns: 52px 1fr auto; }
+.row__end { display: flex; align-items: center; gap: 0.4rem; }
+.row__del { background: none; border: 1px solid transparent; color: var(--muted); border-radius: 6px; padding: 0.1rem 0.4rem; font-size: 0.8rem; }
+.row__del:hover { color: #f87171; border-color: #7f1d1d; }
+.row__confirm { grid-column: 1 / -1; display: flex; align-items: center; gap: 0.5rem; font-size: 0.88rem; color: #fca5a5; padding-top: 0.3rem; }
+.check { display: flex; gap: 0.5rem; align-items: flex-start; margin-top: 0.7rem; font-size: 0.9rem; cursor: pointer; }
+.check input { width: auto; margin-top: 0.2rem; }
+.swatches { display: flex; gap: 0.4rem; flex-wrap: wrap; }
+.swatch { width: 26px; height: 26px; border-radius: 50%; border: 2px solid transparent; }
+.swatch--on { border-color: #fff; }
+.type-name { display: flex; align-items: center; gap: 0.25rem; flex-wrap: wrap; }
+.type-name::before { content: ''; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); margin-right: 0.35rem; }
+.tabs { scrollbar-width: none; }

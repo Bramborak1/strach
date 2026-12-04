@@ -1,28 +1,26 @@
 import React, { useCallback, useEffect, useState } from 'react'
-import { supabase } from './supabaseClient'
-import { loadUsers } from './lib/api'
-import { ADMIN_NAME } from './lib/calc'
+import { loadUsers, loadRecords, rpc } from './lib/api'
+import { kc, hasRate, parseNumber } from './lib/calc'
 
 const validPin = (p) => /^\d{4,}$/.test(p)
 
 // Správa brigádníků: přidat, změnit PIN, deaktivovat / znovu aktivovat.
 // Deaktivace nemaže historii; smazat jde jen brigádníka bez záznamů.
-export default function AdminWorkers() {
+export default function AdminWorkers({ me, settings }) {
+  const rateTypes = settings.types.filter((t) => hasRate(t) && t.active)
   const [users, setUsers] = useState(null)
   const [counts, setCounts] = useState({})
   const [message, setMessage] = useState(null)
 
   const reload = useCallback(async () => {
     try {
-      const u = await loadUsers()
-      const { data } = await supabase.from('earnings').select('user_name').eq('deleted', false)
+      const [u, data] = await Promise.all([loadUsers(), loadRecords()])
       const c = {}
-      for (const r of data || []) c[r.user_name] = (c[r.user_name] || 0) + 1
+      for (const r of data) c[r.user_name] = (c[r.user_name] || 0) + 1
       setUsers(u)
       setCounts(c)
     } catch (e) {
-      console.error(e)
-      setMessage({ error: true, text: 'Seznam se nepodařilo načíst.' })
+      setMessage({ error: true, text: e.message })
     }
   }, [])
 
@@ -30,13 +28,10 @@ export default function AdminWorkers() {
 
   const run = async (fn, okText) => {
     setMessage(null)
-    const { error } = await fn()
-    if (error) {
-      console.error(error)
-      const text = error.code === '23505' ? 'Brigádník s tímto jménem už existuje.'
-        : error.code === '42703' ? 'Deaktivace zatím není zapnutá v databázi.'
-        : 'Akce se nepovedla.'
-      setMessage({ error: true, text })
+    try {
+      await fn()
+    } catch (e) {
+      setMessage({ error: true, text: e.message })
       return false
     }
     setMessage({ error: false, text: okText })
@@ -50,8 +45,8 @@ export default function AdminWorkers() {
 
   return (
     <div className="stack narrow">
-      <AddWorker onAdd={(name, pin) =>
-        run(() => supabase.from('users').insert([{ name, pin }]), `Brigádník ${name} přidán.`)} />
+      <AddWorker rateTypes={rateTypes} onAdd={(name, pin) =>
+        run(() => rpc('api_add_user', { p_name: name, p_pin: pin }), `Brigádník ${name} přidán.`)} />
 
       {message && <p className={`msg ${message.error ? 'msg--error' : 'msg--ok'}`}>{message.text}</p>}
 
@@ -59,7 +54,7 @@ export default function AdminWorkers() {
         <h2 className="card__title">Aktivní ({active.length})</h2>
         <ul className="people">
           {active.map((u) => (
-            <Person key={u.id} u={u} count={counts[u.name] || 0} run={run} />
+            <Person key={u.id} u={u} me={me} count={counts[u.name] || 0} run={run} rateTypes={rateTypes} />
           ))}
         </ul>
       </div>
@@ -70,7 +65,7 @@ export default function AdminWorkers() {
           <p className="hint">Nemůžou se přihlásit, jejich historie a výplaty zůstávají.</p>
           <ul className="people">
             {inactive.map((u) => (
-              <Person key={u.id} u={u} count={counts[u.name] || 0} run={run} />
+              <Person key={u.id} u={u} me={me} count={counts[u.name] || 0} run={run} rateTypes={rateTypes} />
             ))}
           </ul>
         </div>
@@ -79,7 +74,7 @@ export default function AdminWorkers() {
   )
 }
 
-function AddWorker({ onAdd }) {
+function AddWorker({ onAdd, rateTypes }) {
   const [name, setName] = useState('')
   const [pin, setPin] = useState('')
   const [err, setErr] = useState('')
@@ -108,14 +103,15 @@ function AddWorker({ onAdd }) {
       <button type="submit" className="btn btn--primary btn--block">Přidat</button>
       {err && <p className="msg msg--error">{err}</p>}
       <p className="hint">PIN pak brigádníkovi pošli, změnit si ho může sám v „Změna PINu“.</p>
+      <p className="hint">Nový brigádník dostane nástupní sazby: {rateTypes.map((t) => `${t.label} ${kc(t.start_rate ?? t.rate)}${t.kind === 'hourly' ? '/h' : ''}`).join(', ')}. Upravíš je u něj tlačítkem „Sazby“, nástupní sazby v Nastavení.</p>
     </form>
   )
 }
 
-function Person({ u, count, run }) {
-  const [mode, setMode] = useState(null) // 'pin' | 'deactivate' | 'delete'
+function Person({ u, me, count, run, rateTypes }) {
+  const [mode, setMode] = useState(null) // 'pin' | 'rates' | 'deactivate' | 'delete'
   const [pin, setPin] = useState('')
-  const isAdmin = u.name === ADMIN_NAME
+  const isAdmin = u.id === me.id
 
   const close = () => { setMode(null); setPin('') }
 
@@ -125,18 +121,20 @@ function Person({ u, count, run }) {
         <div>
           <strong>{u.name}</strong>
           <span className="muted small"> · {count} záznamů</span>
+          <RateSummary u={u} rateTypes={rateTypes} />
         </div>
         <div className="actions">
+          <button className="btn btn--ghost btn--small" onClick={() => setMode(mode === 'rates' ? null : 'rates')}>Sazby</button>
           <button className="btn btn--ghost btn--small" onClick={() => setMode(mode === 'pin' ? null : 'pin')}>PIN</button>
           {!isAdmin && (u.active ? (
             <button className="btn btn--ghost btn--small" onClick={() => setMode(mode === 'deactivate' ? null : 'deactivate')}>Odebrat</button>
           ) : (
             <button className="btn btn--ghost btn--small"
-              onClick={() => run(() => supabase.from('users').update({ active: true }).eq('id', u.id), `${u.name} je znovu aktivní.`)}>
+              onClick={() => run(() => rpc('api_update_user', { p_id: u.id, p: { active: true } }), `${u.name} je znovu aktivní.`)}>
               Aktivovat
             </button>
           ))}
-          {!isAdmin && count === 0 && (
+          {false && !isAdmin && count === 0 && ( /* mazání brigádníka zatím vypnuté (chybí api_delete_user) */
             <button className="btn btn--danger btn--small" onClick={() => setMode(mode === 'delete' ? null : 'delete')}>Smazat</button>
           )}
         </div>
@@ -146,7 +144,7 @@ function Person({ u, count, run }) {
         <form className="person__panel inline" onSubmit={async (e) => {
           e.preventDefault()
           if (!validPin(pin)) return
-          if (await run(() => supabase.from('users').update({ pin }).eq('id', u.id), `PIN pro ${u.name} změněn.`)) close()
+          if (await run(() => rpc('api_update_user', { p_id: u.id, p: { pin } }), `PIN pro ${u.name} změněn.`)) close()
         }}>
           <input value={pin} inputMode="numeric" placeholder="Nový PIN (4+ číslic)" onChange={(e) => setPin(e.target.value)} />
           <button className="btn btn--primary btn--small" disabled={!validPin(pin)}>Uložit</button>
@@ -154,12 +152,17 @@ function Person({ u, count, run }) {
         </form>
       )}
 
+      {mode === 'rates' && (
+        <RatesForm u={u} rateTypes={rateTypes} onCancel={close}
+          onSave={async (p) => { if (await run(() => rpc('api_set_user_rates', { p_id: u.id, p }), `Sazby pro ${u.name} uloženy. Platí pro nové záznamy.`)) close() }} />
+      )}
+
       {mode === 'deactivate' && (
         <div className="person__panel">
           <p>{u.name} se už nepřihlásí. Historie i vyúčtování zůstanou, kdykoli jde znovu aktivovat.</p>
           <div className="inline">
             <button className="btn btn--danger btn--small"
-              onClick={async () => { if (await run(() => supabase.from('users').update({ active: false }).eq('id', u.id), `${u.name} odebrán(a).`)) close() }}>
+              onClick={async () => { if (await run(() => rpc('api_update_user', { p_id: u.id, p: { active: false } }), `${u.name} odebrán(a).`)) close() }}>
               Ano, odebrat
             </button>
             <button className="btn btn--ghost btn--small" onClick={close}>Zrušit</button>
@@ -172,7 +175,7 @@ function Person({ u, count, run }) {
           <p>{u.name} nemá žádné záznamy, smazání je trvalé.</p>
           <div className="inline">
             <button className="btn btn--danger btn--small"
-              onClick={() => run(() => supabase.from('users').delete().eq('id', u.id), `${u.name} smazán(a).`)}>
+              onClick={() => run(() => rpc('api_delete_user', { p_id: u.id }), `${u.name} smazán(a).`)}>
               Ano, smazat
             </button>
             <button className="btn btn--ghost btn--small" onClick={close}>Zrušit</button>
@@ -180,5 +183,61 @@ function Person({ u, count, run }) {
         </div>
       )}
     </li>
+  )
+}
+
+const unit = (t) => (t.kind === 'hourly' ? ' / h' : '')
+
+// Osobní sazby, které se liší od standardu (jinak nic, ať je seznam přehledný).
+function RateSummary({ u, rateTypes }) {
+  const own = rateTypes.filter((t) => u.rates?.[t.key] != null && Number(u.rates[t.key]) !== Number(t.rate))
+  if (!own.length) return null
+  return (
+    <div className="muted small">
+      Osobní sazby: {own.map((t) => `${t.label} ${kc(u.rates[t.key])}${unit(t)}`).join(' · ')}
+    </div>
+  )
+}
+
+function RatesForm({ u, rateTypes, onSave, onCancel }) {
+  const [vals, setVals] = useState(() =>
+    Object.fromEntries(rateTypes.map((t) => [t.key, u.rates?.[t.key] != null ? String(u.rates[t.key]) : ''])))
+  const [err, setErr] = useState('')
+
+  const submit = (e) => {
+    e.preventDefault()
+    const p = {}
+    for (const t of rateTypes) {
+      const v = String(vals[t.key]).trim()
+      if (v === '') { p[t.key] = null; continue }
+      const n = parseNumber(v)
+      if (!(n >= 0)) return setErr(`${t.label}: zadej číslo.`)
+      // stejná jako standardní = bez osobní sazby, ať ji pak posune změna standardu
+      p[t.key] = n === Number(t.rate) ? null : n
+    }
+    setErr('')
+    onSave(p)
+  }
+
+  return (
+    <form className="person__panel form" onSubmit={submit}>
+      <p className="hint hint--top">Prázdné pole = standardní sazba. Změna platí jen pro záznamy zapsané od teď, starší výplaty se nemění.</p>
+      <div className="grid2">
+        {rateTypes.map((t) => (
+          <div key={t.key}>
+            <label className="label">{t.label}{unit(t) && ' (za hodinu)'}</label>
+            <input value={vals[t.key]} inputMode="decimal" placeholder={`standardní ${kc(t.rate)}`}
+              onChange={(e) => setVals({ ...vals, [t.key]: e.target.value })} />
+          </div>
+        ))}
+      </div>
+      <div className="inline mt">
+        <button type="submit" className="btn btn--primary btn--small">Uložit sazby</button>
+        <button type="button" className="btn btn--ghost btn--small"
+          onClick={() => setVals(Object.fromEntries(rateTypes.map((t) => [t.key, ''])))}>Vše standardní</button>
+        <button type="button" className="btn btn--ghost btn--small" onClick={onCancel}>Zrušit</button>
+      </div>
+      {err && <p className="msg msg--error">{err}</p>}
+    </form>
   )
 }

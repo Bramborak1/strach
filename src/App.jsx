@@ -1,12 +1,13 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useState } from 'react'
 import LoginNamePin from './LoginNamePin'
 import ChangePin from './ChangePin'
 import AdminUserOverview from './AdminUserOverview'
 import AdminWorkers from './AdminWorkers'
+import AdminSettings from './AdminSettings'
+import AdminStats from './AdminStats'
 import UserEarningsOverview from './UserEarningsOverview'
-import { ADMIN_NAME } from './lib/calc'
-
-const INACTIVITY_LIMIT = 30 * 60 * 1000 // odhlášení po 30 min nečinnosti
+import { getToken, logout as apiLogout, rpc, setUnauthorizedHandler } from './lib/api'
+import { setSettings } from './lib/calc'
 
 const USER_TABS = [
   ['earnings', 'Moje záznamy'],
@@ -15,36 +16,53 @@ const USER_TABS = [
 const ADMIN_TABS = [
   ['adminOverview', 'Přehled výplat'],
   ['adminWorkers', 'Brigádníci'],
+  ['adminStats', 'Statistiky'],
+  ['adminSettings', 'Nastavení'],
 ]
 
 function App() {
   const [user, setUser] = useState(null)
+  const [settings, setSettingsState] = useState(null)
+  const [booting, setBooting] = useState(!!getToken())
   const [activeTab, setActiveTab] = useState('earnings')
-  const timer = useRef()
 
-  const logout = () => {
+  const reset = useCallback(() => {
     setUser(null)
+    setSettingsState(null)
     setActiveTab('earnings')
+  }, [])
+
+  const reloadSettings = useCallback(async () => {
+    const s = await rpc('api_settings')
+    setSettings(s)
+    setSettingsState(s)
+  }, [])
+
+  useEffect(() => { setUnauthorizedHandler(reset) }, [reset])
+
+  // obnovení přihlášení po načtení stránky
+  useEffect(() => {
+    if (!getToken()) return
+    rpc('api_me')
+      .then(async (u) => { await reloadSettings(); setUser(u) })
+      .catch(() => {})
+      .finally(() => setBooting(false))
+  }, [reloadSettings])
+
+  const handleLogin = async (u) => {
+    await reloadSettings()
+    setUser(u)
   }
 
-  useEffect(() => {
-    if (!user) return
-    const reset = () => {
-      clearTimeout(timer.current)
-      timer.current = setTimeout(logout, INACTIVITY_LIMIT)
-    }
-    const events = ['mousemove', 'keydown', 'mousedown', 'touchstart']
-    events.forEach((ev) => window.addEventListener(ev, reset))
+  const logout = async () => {
+    await apiLogout()
     reset()
-    return () => {
-      clearTimeout(timer.current)
-      events.forEach((ev) => window.removeEventListener(ev, reset))
-    }
-  }, [user])
+  }
 
-  if (!user) return <LoginNamePin onLogin={setUser} />
+  if (booting) return <div className="login"><p className="muted">Načítám…</p></div>
+  if (!user || !settings) return <LoginNamePin onLogin={handleLogin} />
 
-  const isAdmin = user.name === ADMIN_NAME
+  const isAdmin = user.is_admin
 
   return (
     <div className="app">
@@ -68,10 +86,14 @@ function App() {
       </header>
 
       <main className="content">
-        {activeTab === 'earnings' && <UserEarningsOverview user={user} />}
-        {activeTab === 'pin' && <ChangePin user={user} />}
+        {activeTab === 'earnings' && <UserEarningsOverview user={user} settings={settings} />}
+        {activeTab === 'pin' && <ChangePin />}
         {isAdmin && activeTab === 'adminOverview' && <AdminUserOverview />}
-        {isAdmin && activeTab === 'adminWorkers' && <AdminWorkers />}
+        {isAdmin && activeTab === 'adminWorkers' && <AdminWorkers me={user} settings={settings} />}
+        {isAdmin && activeTab === 'adminStats' && <AdminStats settings={settings} />}
+        {isAdmin && activeTab === 'adminSettings' && (
+          <AdminSettings settings={settings} onSaved={reloadSettings} />
+        )}
       </main>
     </div>
   )
