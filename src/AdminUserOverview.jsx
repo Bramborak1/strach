@@ -215,7 +215,6 @@ function Detail({ row, closings, onChanged, onError }) {
             {isClosed ? (
               <>
                 <span className="badge badge--ok">Měsíc uzavřen</span>
-                <button className="btn btn--ghost btn--small" onClick={() => setClosed(false)}>Otevřít</button>
               </>
             ) : (
               <button className="btn btn--ghost btn--small" onClick={() => setClosed(true)}>Uzavřít měsíc</button>

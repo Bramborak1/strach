@@ -134,7 +134,7 @@ function Person({ u, me, count, run, rateTypes }) {
               Aktivovat
             </button>
           ))}
-          {!isAdmin && count === 0 && (
+          {false && !isAdmin && count === 0 && ( /* mazání brigádníka zatím vypnuté (chybí api_delete_user) */
             <button className="btn btn--danger btn--small" onClick={() => setMode(mode === 'delete' ? null : 'delete')}>Smazat</button>
           )}
         </div>
