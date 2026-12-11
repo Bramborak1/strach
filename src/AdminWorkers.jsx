@@ -111,9 +111,10 @@ function AddWorker({ onAdd, rateTypes }) {
 function Person({ u, me, count, run, rateTypes }) {
   const [mode, setMode] = useState(null) // 'pin' | 'rates' | 'deactivate' | 'delete'
   const [pin, setPin] = useState('')
+  const [webId, setWebId] = useState(u.web_user_id ? String(u.web_user_id) : '')
   const isAdmin = u.id === me.id
 
-  const close = () => { setMode(null); setPin('') }
+  const close = () => { setMode(null); setPin(''); setWebId(u.web_user_id ? String(u.web_user_id) : '') }
 
   return (
     <li className="person">
@@ -122,10 +123,12 @@ function Person({ u, me, count, run, rateTypes }) {
           <strong>{u.name}</strong>
           <span className="muted small"> · {count} záznamů</span>
           <RateSummary u={u} rateTypes={rateTypes} />
+          <div className="muted small">{u.web_user_id ? `Účet na webu: ${u.web_user_id} (hry se zapisují samy)` : 'Účet na webu nepropojený'}</div>
         </div>
         <div className="actions">
           <button className="btn btn--ghost btn--small" onClick={() => setMode(mode === 'rates' ? null : 'rates')}>Sazby</button>
           <button className="btn btn--ghost btn--small" onClick={() => setMode(mode === 'pin' ? null : 'pin')}>PIN</button>
+          <button className="btn btn--ghost btn--small" onClick={() => setMode(mode === 'web' ? null : 'web')}>Web</button>
           {!isAdmin && (u.active ? (
             <button className="btn btn--ghost btn--small" onClick={() => setMode(mode === 'deactivate' ? null : 'deactivate')}>Odebrat</button>
           ) : (
@@ -149,6 +152,23 @@ function Person({ u, me, count, run, rateTypes }) {
           <input value={pin} inputMode="numeric" placeholder="Nový PIN (4+ číslic)" onChange={(e) => setPin(e.target.value)} />
           <button className="btn btn--primary btn--small" disabled={!validPin(pin)}>Uložit</button>
           <button type="button" className="btn btn--ghost btn--small" onClick={close}>Zrušit</button>
+        </form>
+      )}
+
+      {mode === 'web' && (
+        <form className="person__panel" onSubmit={async (e) => {
+          e.preventDefault()
+          const id = webId.trim() === '' ? null : Number(webId)
+          if (id !== null && !(Number.isInteger(id) && id > 0)) return
+          if (await run(() => rpc('api_set_web_user', { p_id: u.id, p_web_user_id: id }),
+            id ? `${u.name} propojen(a) s účtem ${id} na webu.` : `Propojení ${u.name} s webem zrušeno.`)) setMode(null)
+        }}>
+          <p className="hint">Číslo účtu najdeš v administraci webu › Uživatelé (sloupec ID). Hry, kde je {u.name} na webu master, se po uložení výsledku zapíšou sem samy. Prázdné = nepropojovat.</p>
+          <div className="inline">
+            <input value={webId} inputMode="numeric" placeholder="ID na webu" onChange={(e) => setWebId(e.target.value)} />
+            <button className="btn btn--primary btn--small">Uložit</button>
+            <button type="button" className="btn btn--ghost btn--small" onClick={close}>Zrušit</button>
+          </div>
         </form>
       )}
 
