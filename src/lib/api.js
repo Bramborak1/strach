@@ -10,6 +10,7 @@ const MESSAGES = {
   INACTIVE: 'Účet není aktivní. Ozvi se Milanovi.',
   BAD_PIN: 'Současný PIN není správný.',
   WEAK_PIN: 'PIN musí mít aspoň 4 číslice.',
+  WEB_DUPLICATE: 'Tento účet z webu už má jiný brigádník.',
   DUPLICATE: 'Brigádník s tímto jménem už existuje.',
   MONTH_CLOSED: 'Měsíc je uzavřený, záznam nejde změnit.',
   FORBIDDEN: 'Na tohle nemáš oprávnění.',
