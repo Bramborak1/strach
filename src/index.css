@@ -125,7 +125,7 @@ h1, h2 { margin: 0; }
 .summary__stats strong { font-size: 0.95rem; }
 
 /* KPI */
-.kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; }
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1rem; }
 .kpi { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 0.9rem 1.1rem; }
 .kpi span { display: block; color: var(--muted); font-size: 0.8rem; }
 .kpi strong { font-size: 1.3rem; }
@@ -205,3 +205,18 @@ h1, h2 { margin: 0; }
 .type-name { display: flex; align-items: center; gap: 0.25rem; flex-wrap: wrap; }
 .type-name::before { content: ''; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); margin-right: 0.35rem; }
 .tabs { scrollbar-width: none; }
+
+/* Roční limity */
+.limit + .limit { margin-top: 0.9rem; }
+.limit__row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.limit__row > span { color: var(--muted); font-size: 0.85rem; }
+.limit__row strong { font-variant-numeric: tabular-nums; }
+.limit__row strong .muted { font-weight: 500; font-size: 0.85rem; }
+.limit__bar { height: 8px; background: var(--surface-2); border-radius: 99px; overflow: hidden; margin: 0.35rem 0; }
+.limit__bar > div { height: 100%; background: var(--green); border-radius: 99px; }
+.limit--pace .limit__bar > div, .limit--warn .limit__bar > div { background: var(--amber); }
+.limit--over .limit__bar > div { background: #f87171; }
+.limit--pace .limit__note, .limit--warn .limit__note { color: #fbbf24; font-weight: 600; }
+.limit--over .limit__note { color: #f87171; font-weight: 700; }
+.table .warn { color: #fbbf24; }
+.kpi .due { color: #fbbf24; font-size: 1rem; }

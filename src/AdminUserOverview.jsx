@@ -1,10 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import SummaryCard from './SummaryCard'
 import RecordList from './RecordList'
+import YearLimits from './YearLimits'
 import { loadRecords, loadUsers, loadClosings, rpc } from './lib/api'
 import {
   summarize, kc, DEBT_ALERT, monthKey, monthLabel, downloadCsv, parseNumber,
   recordValue, typeInfo, gameLabel, PAYMENTS, isCashIncome,
+  yearStats, limitLevel, YEAR_INCOME_LIMIT, YEAR_HOURS_LIMIT, MONTH_INCOME_LIMIT,
 } from './lib/calc'
 
 const nextMonth = (key) => {
@@ -48,7 +50,9 @@ export default function AdminUserOverview() {
     return users
       .map((u) => {
         const own = records.filter((r) => r.user_name === u.name)
-        return { ...u, records: own, summary: summarize(own), last: own[0]?.created_at }
+        const year = yearStats(own)
+        const level = [limitLevel(year.mesic, MONTH_INCOME_LIMIT), limitLevel(year.prijem, YEAR_INCOME_LIMIT, year.odhad?.prijem), limitLevel(year.hodiny, YEAR_HOURS_LIMIT, year.odhad?.hodiny)]
+        return { ...u, records: own, summary: summarize(own), last: own[0]?.created_at, year, level }
       })
       // neaktivní ukázat jen dokud nejsou vyrovnaní
       .filter((u) => u.active || Math.round(u.summary.zbyva) !== 0)
@@ -66,6 +70,7 @@ export default function AdminUserOverview() {
 
   const current = rows.find((r) => r.name === selected)
   const totalOwed = rows.reduce((s, r) => s + Math.max(0, r.summary.zbyva), 0)
+  const nearLimit = rows.filter((r) => r.level.some((l) => l !== 'ok'))
   const totalDue = rows.reduce((s, r) => s + Math.max(0, -r.summary.zbyva), 0)
 
   const exportAll = () => {
@@ -84,6 +89,7 @@ export default function AdminUserOverview() {
         <div className="kpi"><span>Firma dluží celkem</span><strong>{kc(totalOwed)}</strong></div>
         <div className="kpi"><span>Brigádníci mají odevzdat</span><strong>{kc(totalDue)}</strong></div>
         <div className="kpi"><span>Aktivní brigádníci</span><strong>{users.filter((u) => u.active).length}</strong></div>
+        <div className="kpi"><span>U limitu (měsíc / rok)</span><strong className={nearLimit.length ? 'due' : ''}>{nearLimit.length ? nearLimit.map((r) => r.name).join(', ') : 'nikdo'}</strong></div>
       </div>
 
       <div className="card">
@@ -102,6 +108,8 @@ export default function AdminUserOverview() {
               <tr>
                 <th>Brigádník</th>
                 <th className="num">Zbývá vyplatit</th>
+                <th className="num">Tento měsíc</th>
+                <th className="num">Letos</th>
                 <th className="num hide-sm">Hodnota práce</th>
                 <th className="num hide-sm">Hotovost u sebe</th>
                 <th className="num hide-sm">Vyplaceno</th>
@@ -120,6 +128,14 @@ export default function AdminUserOverview() {
                   <td className={`num strong ${r.summary.zbyva > DEBT_ALERT ? 'alert' : r.summary.zbyva < 0 ? 'due' : ''}`}>
                     {kc(r.summary.zbyva)}
                   </td>
+                  <td className={`num ${r.level[0] === 'over' ? 'alert' : r.level[0] !== 'ok' ? 'warn' : ''}`}>
+                    {kc(r.year.mesic)}
+                    <div className="small muted">bez odvodů zbývá {kc(Math.max(0, MONTH_INCOME_LIMIT - r.year.mesic))}</div>
+                  </td>
+                  <td className={`num ${r.level.slice(1).includes('over') ? 'alert' : r.level.slice(1).some((l) => l !== 'ok') ? 'warn' : ''}`}>
+                    {kc(r.year.prijem)}
+                    <div className="small muted">zbývá {kc(Math.max(0, YEAR_INCOME_LIMIT - r.year.prijem))} · {Math.round(r.year.hodiny)} h</div>
+                  </td>
                   <td className="num hide-sm">{kc(r.summary.hodnota)}</td>
                   <td className="num hide-sm">{kc(r.summary.hotovost)}</td>
                   <td className="num hide-sm">{kc(r.summary.vyplaceno)}</td>
@@ -129,7 +145,7 @@ export default function AdminUserOverview() {
             </tbody>
           </table>
         </div>
-        <p className="hint">Klikni na brigádníka pro měsíční vyúčtování, výplatu nebo vrácení hotovosti. Záporná částka = má odevzdat hotovost. Export stáhne vyúčtování vybraného měsíce pro všechny.</p>
+        <p className="hint">Klikni na brigádníka pro měsíční vyúčtování, výplatu nebo vrácení hotovosti. Záporná částka = má odevzdat hotovost. Tento měsíc = odměny vůči limitu DPP 12 500 Kč (nad něj se platí odvody), Letos = vůči 205 600 Kč a 300 h. Žlutě nad 80 % limitu nebo když roční limit tempem přeleze, červeně po překročení. Export stáhne vyúčtování vybraného měsíce pro všechny.</p>
       </div>
 
       <CashIncome records={records} />
@@ -195,6 +211,7 @@ function Detail({ row, closings, onChanged, onError }) {
       <div className="layout__side">
         <h2 className="section-title">{row.name}</h2>
         <SummaryCard summary={row.summary} perspective="admin" />
+        <YearLimits records={row.records} perspective="admin" />
 
         <div className="card">
           <div className="card__head">

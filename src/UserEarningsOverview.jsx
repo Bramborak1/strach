@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react'
 import EarningsForm from './EarningsForm'
 import SummaryCard from './SummaryCard'
 import RecordList from './RecordList'
+import YearLimits from './YearLimits'
 import { loadRecords, loadClosings, rpc } from './lib/api'
 import { summarize } from './lib/calc'
 
@@ -41,6 +42,7 @@ export default function UserEarningsOverview({ user, settings }) {
     <div className="layout">
       <div className="layout__side">
         {records && <SummaryCard summary={summarize(records)} />}
+        {records && <YearLimits records={records} />}
         <EarningsForm settings={settings} onSubmitted={reload} />
       </div>
       <div className="layout__main card">

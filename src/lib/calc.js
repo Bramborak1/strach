@@ -73,3 +73,47 @@ export function downloadCsv(filename, rows) {
   a.click()
   URL.revokeObjectURL(url)
 }
+
+// Roční limity brigádníka (DPP od 2027): hranice slevy na poplatníka a 300 hodin u jednoho zaměstnavatele.
+// Hodiny se odhadují: hra = HOURS_PER_GAME, hodinová práce = zapsané hodiny, „Jiné“ hodiny nemá.
+export const YEAR_INCOME_LIMIT = 205600
+// DPP 2027: od této odměny za kalendářní měsíc u jedné firmy se platí sociální a zdravotní pojištění
+export const MONTH_INCOME_LIMIT = 12500
+export const YEAR_HOURS_LIMIT = 300
+export const HOURS_PER_GAME = 2
+export const LIMIT_WARN = 0.8
+
+export function yearStats(records, year = new Date().getFullYear()) {
+  let prijem = 0
+  let hry = 0
+  let hodiny = 0
+  let mesic = 0
+  const thisMonth = monthKey(new Date().toISOString())
+  for (const r of records) {
+    if (r.type === 'vyplata' || isCashIncome(r)) continue
+    if (new Date(r.created_at).getFullYear() !== year) continue
+    prijem += recordValue(r)
+    if (monthKey(r.created_at) === thisMonth) mesic += recordValue(r)
+    const t = typeMap[r.type]
+    if (t?.kind === 'hourly') hodiny += Number(r.hours || 0)
+    else if (t?.kind === 'fixed' && t.has_game) { hry += 1; hodiny += HOURS_PER_GAME }
+  }
+  // odhad do konce roku podle dosavadního tempa (jen pro letošek)
+  const now = new Date()
+  let odhad = null
+  if (year === now.getFullYear()) {
+    const start = new Date(year, 0, 1)
+    const days = Math.max(1, (now - start) / 86400000)
+    const total = (new Date(year + 1, 0, 1) - start) / 86400000
+    odhad = { prijem: (prijem / days) * total, hodiny: (hodiny / days) * total }
+  }
+  return { year, prijem, hry, hodiny, mesic, odhad }
+}
+
+// 'ok' | 'pace' (tempem překročí) | 'warn' (nad 80 %) | 'over'
+export function limitLevel(value, limit, projected) {
+  if (value >= limit) return 'over'
+  if (value >= limit * LIMIT_WARN) return 'warn'
+  if (projected != null && projected >= limit) return 'pace'
+  return 'ok'
+}
