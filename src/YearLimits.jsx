@@ -1,6 +1,6 @@
 import React from 'react'
 import {
-  kc, yearStats, limitLevel, YEAR_INCOME_LIMIT, YEAR_HOURS_LIMIT, HOURS_PER_GAME,
+  kc, yearStats, limitLevel, monthKey, monthLabel, YEAR_INCOME_LIMIT, MONTH_INCOME_LIMIT, YEAR_HOURS_LIMIT, HOURS_PER_GAME,
 } from './lib/calc'
 
 const hod = (n) => `${Math.round(n).toLocaleString('cs-CZ')} h`
@@ -34,14 +34,18 @@ export default function YearLimits({ records, perspective = 'user' }) {
   return (
     <div className="card">
       <div className="card__head">
-        <h2 className="card__title">Rok {s.year}</h2>
+        <h2 className="card__title">Limity {s.year}</h2>
         <span className="muted small">{s.hry} her</span>
       </div>
-      <Bar label={you ? 'Vydělal/a jsi' : 'Vydělal/a'} value={s.prijem} limit={YEAR_INCOME_LIMIT}
+      <Bar label={`${monthLabel(monthKey(new Date().toISOString())).replace(/^./, (c) => c.toUpperCase())}`}
+        value={s.mesic} limit={MONTH_INCOME_LIMIT} fmt={kc}
+        rest={(r) => `Bez odvodů zbývá ${kc(r)}, tj. asi ${Math.floor(r / 600)} her`} />
+      <Bar label="Za celý rok" value={s.prijem} limit={YEAR_INCOME_LIMIT}
         projected={s.odhad?.prijem} fmt={kc} rest={(r) => `Do hranice zbývá ${kc(r)}`} />
       <Bar label="Odpracováno (odhad)" value={s.hodiny} limit={YEAR_HOURS_LIMIT}
         projected={s.odhad?.hodiny} fmt={hod} rest={(r) => `Zbývá ${hod(r)}, tj. asi ${Math.floor(r / HOURS_PER_GAME)} her`} />
       <p className="hint">
+        Nad {kc(MONTH_INCOME_LIMIT)} za měsíc se z dohody platí sociální a zdravotní pojištění.
         Do {kc(YEAR_INCOME_LIMIT)} za rok {you ? 'ti' : 'mu'} při podepsaném prohlášení poplatníka nezůstane žádná daň.
         Na DPP lze u nás odpracovat max. {YEAR_HOURS_LIMIT} h ročně; hra se počítá jako {HOURS_PER_GAME} h, „Jiné“ se do hodin nepočítá.
         Příjem hotovosti a výplaty se nepočítají.
